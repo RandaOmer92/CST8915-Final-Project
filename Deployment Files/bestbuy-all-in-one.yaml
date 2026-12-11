@@ -1,0 +1,462 @@
+# Best Buy Cloud Store - all application services (CST8915 Final Project, Randa Omer)
+# Based on the Algonquin Pet Store (On Steroids) Lab 8 manifest.
+# Changed: RabbitMQ and MongoDB removed (replaced by Azure Service Bus and Azure Cosmos DB),
+# settings moved to the ConfigMap bestbuy-config and Secrets, Event Hub settings added.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-service
+spec:
+  replicas: 1 # Single replica
+  selector:
+    matchLabels:
+      app: order-service
+  template:
+    metadata:
+      labels:
+        app: order-service
+    spec:
+      nodeSelector:
+        "kubernetes.io/os": linux
+      containers:
+        - name: order-service
+          image: randaomer92/order-service:lab8 # Custom image for order service
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3000 # Order service listens on this port
+          env: # Settings come from the ConfigMap (bestbuy-config) and Secrets
+            - name: ORDER_QUEUE_HOSTNAME
+              valueFrom: { configMapKeyRef: { name: bestbuy-config, key: SERVICEBUS_HOSTNAME } }
+            - name: ORDER_QUEUE_PORT
+              valueFrom: { configMapKeyRef: { name: bestbuy-config, key: SERVICEBUS_AMQP_PORT } }
+            - name: ORDER_QUEUE_TRANSPORT
+              valueFrom: { configMapKeyRef: { name: bestbuy-config, key: SERVICEBUS_TRANSPORT } }
+            - name: ORDER_QUEUE_NAME
+              valueFrom: { configMapKeyRef: { name: bestbuy-config, key: ORDER_QUEUE_NAME } }
+            - name: ORDER_QUEUE_USERNAME
+              valueFrom: { configMapKeyRef: { name: bestbuy-config, key: SERVICEBUS_SENDER_POLICY } }
+            - name: ORDER_QUEUE_PASSWORD
+              valueFrom: { secretKeyRef: { name: servicebus-secret, key: SENDER_KEY } }
+            - name: EVENTHUB_NAME
+              valueFrom: { configMapKeyRef: { name: bestbuy-config, key: EVENTHUB_NAME } }
+            - name: EVENTHUB_CONNECTION_STRING
+              valueFrom: { secretKeyRef: { name: eventhub-secret, key: CONNECTION_STRING } }
+            - name: FASTIFY_ADDRESS
+              value: "0.0.0.0"
+          resources: # Resource allocation
+            requests:
+              cpu: 1m
+              memory: 50Mi
+            limits:
+              cpu: 100m
+              memory: 256Mi
+          startupProbe: # Initial health check
+            httpGet:
+              path: /health
+              port: 3000
+            failureThreshold: 5
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          readinessProbe: # Ready status probe
+            httpGet:
+              path: /health
+              port: 3000
+            failureThreshold: 3
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe: # Ongoing health check
+            httpGet:
+              path: /health
+              port: 3000
+            failureThreshold: 5
+            initialDelaySeconds: 3
+            periodSeconds: 3
+---
+# Service for Order Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-service
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+  selector:
+    app: order-service
+---
+# Deployment for Makeline Service
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: makeline-service
+spec:
+  replicas: 1 # Single replica
+  selector:
+    matchLabels:
+      app: makeline-service
+  template:
+    metadata:
+      labels:
+        app: makeline-service
+    spec:
+      nodeSelector:
+        "kubernetes.io/os": linux
+      containers:
+        - name: makeline-service
+          image: randaomer92/makeline-service:lab8 # Custom Makeline service image
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3001 # Makeline service listens on this port
+          env: # Settings come from the ConfigMap (bestbuy-config) and Secrets
+            - name: ORDER_QUEUE_URI
+              valueFrom: { configMapKeyRef: { name: bestbuy-config, key: SERVICEBUS_AMQP_URI } }
+            - name: ORDER_QUEUE_NAME
+              valueFrom: { configMapKeyRef: { name: bestbuy-config, key: ORDER_QUEUE_NAME } }
+            - name: ORDER_QUEUE_USERNAME
+              valueFrom: { configMapKeyRef: { name: bestbuy-config, key: SERVICEBUS_LISTENER_POLICY } }
+            - name: ORDER_QUEUE_PASSWORD
+              valueFrom: { secretKeyRef: { name: servicebus-secret, key: LISTENER_KEY } }
+            - name: ORDER_DB_URI
+              valueFrom: { secretKeyRef: { name: cosmosdb-secret, key: CONNECTION_STRING } }
+            - name: ORDER_DB_NAME
+              valueFrom: { configMapKeyRef: { name: bestbuy-config, key: ORDER_DB_NAME } }
+            - name: ORDER_DB_COLLECTION_NAME
+              valueFrom: { configMapKeyRef: { name: bestbuy-config, key: ORDER_DB_COLLECTION_NAME } }
+          resources: # Resource requests and limits
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          startupProbe: # Initial health check
+            httpGet:
+              path: /health
+              port: 3001
+            failureThreshold: 10
+            periodSeconds: 5
+          readinessProbe: # Ready status probe
+            httpGet:
+              path: /health
+              port: 3001
+            failureThreshold: 3
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe: # Ongoing health check
+            httpGet:
+              path: /health
+              port: 3001
+            failureThreshold: 5
+            initialDelaySeconds: 3
+            periodSeconds: 3
+---
+# Service for Makeline Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: makeline-service
+spec:
+  type: ClusterIP # Internal cluster service
+  ports:
+    - name: http
+      port: 3001 # Service port
+      targetPort: 3001
+  selector:
+    app: makeline-service
+---
+# Deployment for Product Service
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: product-service
+spec:
+  replicas: 1 # Single replica
+  selector:
+    matchLabels:
+      app: product-service
+  template:
+    metadata:
+      labels:
+        app: product-service
+    spec:
+      nodeSelector:
+        "kubernetes.io/os": linux
+      containers:
+        - name: product-service
+          image: randaomer92/product-service:lab8 # Custom product service image
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3002 # Product service listens on this port
+          env: # Environment variables for configuration
+            - name: AI_SERVICE_URL
+              value: "http://ai-service:5001/" # URL for AI service integration
+          resources: # Resource requests and limits
+            requests:
+              cpu: 1m
+              memory: 1Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          readinessProbe: # Ready status probe
+            httpGet:
+              path: /health
+              port: 3002
+            failureThreshold: 3
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe: # Ongoing health check
+            httpGet:
+              path: /health
+              port: 3002
+            failureThreshold: 5
+            initialDelaySeconds: 3
+            periodSeconds: 3
+---
+# Service for Product Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: product-service
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 3002 # Service port
+      targetPort: 3002
+  selector:
+    app: product-service
+---
+# Deployment for Store Front
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: store-front
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: store-front
+  template:
+    metadata:
+      labels:
+        app: store-front
+    spec:
+      nodeSelector:
+        "kubernetes.io/os": linux
+      containers:
+        - name: store-front
+          image: randaomer92/store-front:lab8 # Front-end store application
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080 # Front-end app port
+              name: store-front
+          env: # Environment variables for backend URLs
+            - name: VUE_APP_ORDER_SERVICE_URL
+              value: "http://order-service:3000/"
+            - name: VUE_APP_PRODUCT_SERVICE_URL
+              value: "http://product-service:3002/"
+          resources: # Resource requests and limits
+            requests:
+              cpu: 1m
+              memory: 200Mi
+            limits:
+              cpu: 1000m
+              memory: 512Mi
+          startupProbe: # Initial health check
+            httpGet:
+              path: /health
+              port: 8080
+            failureThreshold: 3
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          readinessProbe: # Ready status probe
+            httpGet:
+              path: /health
+              port: 8080
+            failureThreshold: 3
+            initialDelaySeconds: 3
+            periodSeconds: 3
+          livenessProbe: # Ongoing health check
+            httpGet:
+              path: /health
+              port: 8080
+            failureThreshold: 5
+            initialDelaySeconds: 3
+            periodSeconds: 3
+---
+# Service for Store Front
+apiVersion: v1
+kind: Service
+metadata:
+  name: store-front
+spec:
+  ports:
+    - port: 80 # Service port exposed outside the cluster
+      targetPort: 8080 # Target container port
+  selector:
+    app: store-front
+  type: LoadBalancer # Expose service externally via load balancer
+---
+# Deployment for Store Admin
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: store-admin
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: store-admin
+  template:
+    metadata:
+      labels:
+        app: store-admin
+    spec:
+      nodeSelector:
+        "kubernetes.io/os": linux
+      containers:
+        - name: store-admin
+          image: randaomer92/store-admin:lab8 # Admin interface for store
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8081 # Admin app port
+              name: store-admin
+          env: # Environment variables for backend URLs
+            - name: VUE_APP_PRODUCT_SERVICE_URL
+              value: "http://product-service:3002/"
+            - name: VUE_APP_MAKELINE_SERVICE_URL
+              value: "http://makeline-service:3001/"
+          resources: # Resource requests and limits
+            requests:
+              cpu: 1m
+              memory: 200Mi
+            limits:
+              cpu: 1000m
+              memory: 512Mi
+          startupProbe: # Initial health check
+            httpGet:
+              path: /health
+              port: 8081
+            failureThreshold: 3
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          readinessProbe: # Ready status probe
+            httpGet:
+              path: /health
+              port: 8081
+            failureThreshold: 3
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe: # Ongoing health check
+            httpGet:
+              path: /health
+              port: 8081
+            failureThreshold: 5
+            initialDelaySeconds: 3
+            periodSeconds: 3
+---
+# Service for Store Admin
+apiVersion: v1
+kind: Service
+metadata:
+  name: store-admin
+spec:
+  ports:
+    - port: 80 # Service port exposed outside the cluster
+      targetPort: 8081
+  selector:
+    app: store-admin
+  type: LoadBalancer # Expose service externally via load balancer
+---
+# Deployment for AI Service
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ai-service
+  template:
+    metadata:
+      labels:
+        app: ai-service
+    spec:
+      nodeSelector:
+        "kubernetes.io/os": linux
+      containers:
+        - name: ai-service
+          image: randaomer92/ai-service:lab8
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 5001
+          env:
+            - name: USE_AZURE_OPENAI # set to True for Azure OpenAI, False for direct OpenAI
+              valueFrom: { configMapKeyRef: { name: bestbuy-config, key: USE_AZURE_OPENAI } }
+            - name: OPENAI_GPT_MODEL_NAME # model to use for text generation (direct OpenAI only)
+              valueFrom: { configMapKeyRef: { name: bestbuy-config, key: OPENAI_GPT_MODEL_NAME } }
+            - name: OPENAI_IMAGE_MODEL # direct OpenAI image model
+              valueFrom: { configMapKeyRef: { name: bestbuy-config, key: OPENAI_IMAGE_MODEL } }
+            - name: AZURE_OPENAI_GPT_DEPLOYMENT_NAME # required if using Azure OpenAI
+              value: ""
+            - name: AZURE_OPENAI_GPT_ENDPOINT # required if using Azure OpenAI
+              value: ""
+            - name: AZURE_OPENAI_DALLE_ENDPOINT
+              value: ""
+            - name: AZURE_OPENAI_DALLE_DEPLOYMENT_NAME
+              value: ""
+            - name: OPENAI_GPT_API_KEY # always required
+              valueFrom:
+                secretKeyRef:
+                  name: openai-gpt-api-secret
+                  key: OPENAI_GPT_API_KEY
+            - name: OPENAI_DALLE_API_KEY # always required
+              valueFrom:
+                secretKeyRef:
+                  name: openai-dalle-api-secret
+                  key: OPENAI_DALLE_API_KEY
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 5001
+            initialDelaySeconds: 60
+            failureThreshold: 3
+            periodSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5001
+            initialDelaySeconds: 3
+            failureThreshold: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5001
+            initialDelaySeconds: 3
+            failureThreshold: 10
+            periodSeconds: 10
+---
+# Service for AI Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai-service
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 5001
+      targetPort: 5001
+  selector:
+    app: ai-service

@@ -1,0 +1,23 @@
+# ConfigMap: non-secret settings for the Best Buy Cloud Store (CST8915 Final Project)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bestbuy-config
+data:
+  # Azure Service Bus (namespace sb-bestbuy-randa92, queue "orders")
+  SERVICEBUS_HOSTNAME: "sb-bestbuy-randa92.servicebus.windows.net"
+  SERVICEBUS_AMQP_URI: "amqps://sb-bestbuy-randa92.servicebus.windows.net"
+  SERVICEBUS_AMQP_PORT: "5671"
+  SERVICEBUS_TRANSPORT: "tls"
+  SERVICEBUS_SENDER_POLICY: "sender"
+  SERVICEBUS_LISTENER_POLICY: "listener"
+  ORDER_QUEUE_NAME: "orders"
+  # Azure Cosmos DB for MongoDB (account cosmos-bestbuy-randa92)
+  ORDER_DB_NAME: "orderdb"
+  ORDER_DB_COLLECTION_NAME: "orders"
+  # Azure Event Hubs (namespace eh-bestbuy-randa92) - copy of each order for Stream Analytics
+  EVENTHUB_NAME: "orders-stream"
+  # ai-service (direct OpenAI)
+  USE_AZURE_OPENAI: "False"
+  OPENAI_GPT_MODEL_NAME: "gpt-4o-mini"
+  OPENAI_IMAGE_MODEL: "gpt-image-2.6-flare"
