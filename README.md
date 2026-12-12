@@ -24,6 +24,8 @@ I replaced RabbitMQ and MongoDB, which were running inside the Kubernetes cluste
 
 I also implemented a **real-time analytics pipeline** that receives a copy of every order, processes the data, and calculates the total units sold and revenue for each product every 5 minutes.
 
+As a bonus, order-service **scales automatically** from 1 to 3 pods when traffic is high, like on Black Friday (see section 10).
+
 ![Best Buy Cloud Store home page](images/store-front.png)
 
 
@@ -123,6 +125,9 @@ kubectl apply -f "Deployment Files/bestbuy-config.yaml"
 kubectl apply -f "Deployment Files/bestbuy-all-in-one.yaml"
 kubectl apply -f "Deployment Files/admin-tasks.yaml"
 
+# 3. Optional (bonus): autoscaling for order-service
+kubectl apply -f "Deployment Files/order-service-hpa.yaml"
+
 kubectl get pods
 kubectl get services   # EXTERNAL-IP of store-front and store-admin
 ```
@@ -135,6 +140,8 @@ kubectl get services   # EXTERNAL-IP of store-front and store-admin
 | [`secrets-template.yaml`](Deployment%20Files/secrets-template.yaml) | Template for 5 Secrets: `servicebus-secret`, `cosmosdb-secret`, `eventhub-secret`, `openai-gpt-api-secret`, `openai-dalle-api-secret` (placeholders only) |
 | [`bestbuy-all-in-one.yaml`](Deployment%20Files/bestbuy-all-in-one.yaml) | Deployments and Services for store-front, store-admin, order-service, product-service, makeline-service and ai-service. RabbitMQ and MongoDB are removed. Settings come from the ConfigMap and Secrets. |
 | [`admin-tasks.yaml`](Deployment%20Files/admin-tasks.yaml) | virtual-customer and virtual-worker |
+| [`order-service-hpa.yaml`](Deployment%20Files/order-service-hpa.yaml) | Horizontal Pod Autoscaler for order-service (bonus, see section 10) |
+| [`load-generator.yaml`](Deployment%20Files/load-generator.yaml) | Test traffic for the autoscaling test (bonus, see section 10) |
 
 ### 5.4 GitHub Actions settings (each fork)
 
@@ -258,7 +265,7 @@ I let the simulators run with the job started. This output file ([`analytics/sim
 
 **Sources**
 
-- My saved estimate: [Azure Pricing Calculator – Best Buy Cloud Store](https://azure.com/e/60a808e2cbd344c5a68e489c9904c11b) (exported copy: [`Cost Estimate/CST8915-Final_Project.xlsx`](Cost%20Estimate/CST8915-Final_Project.xlsx))
+- My saved estimate: [Azure Pricing Calculator - Best Buy Cloud Store](https://azure.com/e/60a808e2cbd344c5a68e489c9904c11b) (exported copy: [`Cost Estimate/CST8915-Final_Project.xlsx`](Cost%20Estimate/CST8915-Final_Project.xlsx))
 - [Azure Kubernetes Service pricing](https://azure.microsoft.com/en-ca/pricing/details/kubernetes-service/)
 - [Linux Virtual Machines pricing](https://azure.microsoft.com/en-ca/pricing/details/virtual-machines/linux/)
 - [Managed Disks pricing](https://azure.microsoft.com/en-ca/pricing/details/managed-disks/)
@@ -286,6 +293,7 @@ My starting point was the **Algonquin Pet Store (On Steroids)** from Labs 8 and 
 | Added **CI/CD pipelines** to the two simulators | `virtual-customer-L8`, `virtual-worker-L8` |
 | Documented the Best Buy settings | `makeline-service-L8` and `ai-service-L8` READMEs |
 | New **Stream Analytics** query and test data | `analytics/` |
+| Added **automatic scaling** (HPA) for order-service, a realistic CPU request, and a load test (bonus) | `Deployment Files/` |
 
 ---
 
@@ -302,7 +310,42 @@ My starting point was the **Algonquin Pet Store (On Steroids)** from Labs 8 and 
 
 ---
 
-## 10. Generative AI Use
+## 10. Beyond the requirements (bonus): automatic scaling
+
+### Why
+
+On busy days like Black Friday, many more customers place orders at the same time. In Lab 8 we scaled order-service to 3 pods by hand (`kubectl scale`) and used `kubectl top` only to look at CPU. Here, Kubernetes reads the CPU itself and adds or removes order-service pods automatically, so the store gets more capacity only when customers need it.
+
+### How
+
+- I gave order-service a realistic CPU request (`50m`, limit `200m`) in [`bestbuy-all-in-one.yaml`](Deployment%20Files/bestbuy-all-in-one.yaml). The old request (`1m`) made normal use look like more than 100%.
+- [`order-service-hpa.yaml`](Deployment%20Files/order-service-hpa.yaml) creates a **Horizontal Pod Autoscaler**: 1 to 3 pods, target **50% average CPU**. It waits 1 minute of low CPU before removing pods (the default is 5 minutes).
+- [`load-generator.yaml`](Deployment%20Files/load-generator.yaml) is a small test pod that sends nonstop requests to order-service from inside the cluster. It calls the `/health` endpoint, so the test does not create thousands of fake orders in Service Bus and Cosmos DB.
+
+### Test and result
+
+```powershell
+kubectl get hpa order-service-hpa --watch                          # terminal 2
+kubectl apply -f "Deployment Files/load-generator.yaml"            # start the load
+kubectl scale deployment load-generator --replicas=2               # double the load
+kubectl delete -f "Deployment Files/load-generator.yaml"           # stop the load
+```
+
+| What happened | CPU (target 50%) | order-service pods |
+| --- | --- | --- |
+| Normal traffic | 2% | 1 |
+| Load started | 92% | 1 → 2 |
+| Load doubled | 182% | 2 → 3 (maximum) |
+| Load spread over 3 pods | 80% | 3 |
+| Load stopped | 2% | 3 → 1 after about 1 minute |
+
+No scaling command was typed during the test. The extra pods ran on the same two nodes, so there was no extra Azure cost.
+
+![Autoscaling test: 1 to 3 pods and back to 1](images/hpa-full-cycle.png)
+
+---
+
+## 11. Generative AI Use
 
 ### AI Tools Used
 
@@ -323,16 +366,17 @@ My starting point was the **Algonquin Pet Store (On Steroids)** from Labs 8 and 
 
 ---
 
-## 11. References
+## 12. References
 
-1. Course starter repositories and Labs 7–9, CST8915 (Algonquin College): [Final project instructions](https://github.com/ramymohamed10/26F_Final_Project_Assignment)
-2. Microsoft Learn – [What is Azure Service Bus?](https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview)
-3. Microsoft Learn – [Azure Cosmos DB for MongoDB (RU) overview](https://learn.microsoft.com/en-us/azure/cosmos-db/mongodb/overview)
-4. Microsoft Learn – [Stream data as input into Stream Analytics](https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-define-inputs)
-5. Microsoft Learn – [What is Azure Event Hubs?](https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-about)
-6. Microsoft Learn – [Stream Analytics windowing functions](https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-window-functions)
+1. Course starter repositories and Labs 7-9, CST8915 (Algonquin College): [Final project instructions](https://github.com/ramymohamed10/26F_Final_Project_Assignment)
+2. Microsoft Learn - [What is Azure Service Bus?](https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview)
+3. Microsoft Learn - [Azure Cosmos DB for MongoDB (RU) overview](https://learn.microsoft.com/en-us/azure/cosmos-db/mongodb/overview)
+4. Microsoft Learn - [Stream data as input into Stream Analytics](https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-define-inputs)
+5. Microsoft Learn - [What is Azure Event Hubs?](https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-about)
+6. Microsoft Learn - [Stream Analytics windowing functions](https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-window-functions)
 7. My CST8916 Assignment 2 (Event Hubs and Stream Analytics), which I used as a guide for the Stream Analytics setup
 8. Azure pricing pages and my saved estimate (see section 7)
+9. Kubernetes documentation - [Horizontal Pod Autoscaling](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/)
 
 ---
 
