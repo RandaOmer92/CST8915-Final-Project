@@ -88,3 +88,133 @@ While setting up my Azure resources, I had to make some design decisions based o
 | virtual-worker | [virtual-worker-L8](https://github.com/RandaOmer92/virtual-worker-L8) | [randaomer92/virtual-worker:lab8](https://hub.docker.com/r/randaomer92/virtual-worker) | [Run](https://github.com/RandaOmer92/virtual-worker-L8/actions/runs/48892073867) |
 
 Each pipeline (`.github/workflows/ci_cd.yaml`) has four jobs: **Build** (build a test image), **Test**, **Release** (tag and push `randaomer92/<service>:lab8`) and **Deploy** (`kubectl set image` and `kubectl rollout restart` on AKS). It runs on every push to `main`.
+
+---
+
+## 5. Deployment instructions
+
+### 5.1 Create the Azure resources (Portal)
+
+Resource group **CST8915-FinalRG**, region **Canada Central**.
+
+| Resource | Name | Settings |
+| --- | --- | --- |
+| AKS cluster | `bestbuy-aks` | Dev/Test preset, Free tier, no availability zones, local accounts with Kubernetes RBAC. `masterpool`: System, Standard_D2as_v4 × 1. `workerpool`: User, Standard_B2als_v2 × 1. Monitoring off. |
+| Service Bus namespace | `sb-bestbuy-randa92` | Basic tier. Queue `orders`. Queue policies `sender` (Send) and `listener` (Listen). |
+| Cosmos DB account | `cosmos-bestbuy-randa92` | Azure Cosmos DB for MongoDB, RU, Serverless, East US 2. Database `orderdb`, collection `orders` (unsharded). |
+| Event Hubs namespace | `eh-bestbuy-randa92` | Basic tier, 1 throughput unit. Hub `orders-stream`, 1 partition, 24-hour retention. Hub policy `order-sender` (Send). |
+| Storage account | `stbestbuyrandaomer92` | Standard, LRS. Container `sales-analytics` (private). |
+| Stream Analytics job | `asa-bestbuy-sales` | Standard V2, 1/3 streaming unit. Input `orders-input` (Event Hub `orders-stream`, JSON). Output `sales-output` (Blob, path `sales/{date}/{time}`, JSON, line separated). Query: [`analytics/analytics.sql`](analytics/analytics.sql). |
+
+### 5.2 Deploy the app on AKS
+
+```powershell
+az login
+az aks get-credentials --resource-group CST8915-FinalRG --name bestbuy-aks --overwrite-existing
+kubectl get nodes
+
+# 1. Make your secrets file from the template and fill in the real values
+Copy-Item "Deployment Files/secrets-template.yaml" "Deployment Files/secrets.yaml"
+#    (secrets.yaml is in .gitignore and is never committed)
+
+# 2. Apply in this order: secrets, settings, app, simulators
+kubectl apply -f "Deployment Files/secrets.yaml"
+kubectl apply -f "Deployment Files/bestbuy-config.yaml"
+kubectl apply -f "Deployment Files/bestbuy-all-in-one.yaml"
+kubectl apply -f "Deployment Files/admin-tasks.yaml"
+
+kubectl get pods
+kubectl get services   # EXTERNAL-IP of store-front and store-admin
+```
+
+### 5.3 Files in `Deployment Files/`
+
+| File | What it contains |
+| --- | --- |
+| [`bestbuy-config.yaml`](Deployment%20Files/bestbuy-config.yaml) | ConfigMap `bestbuy-config`: Service Bus host, queue name, policy names, database and collection names, Event Hub name, AI settings |
+| [`secrets-template.yaml`](Deployment%20Files/secrets-template.yaml) | Template for 5 Secrets: `servicebus-secret`, `cosmosdb-secret`, `eventhub-secret`, `openai-gpt-api-secret`, `openai-dalle-api-secret` (placeholders only) |
+| [`bestbuy-all-in-one.yaml`](Deployment%20Files/bestbuy-all-in-one.yaml) | Deployments and Services for store-front, store-admin, order-service, product-service, makeline-service and ai-service. RabbitMQ and MongoDB are removed. Settings come from the ConfigMap and Secrets. |
+| [`admin-tasks.yaml`](Deployment%20Files/admin-tasks.yaml) | virtual-customer and virtual-worker |
+
+### 5.4 GitHub Actions settings (each fork)
+
+**Settings → Secrets and variables → Actions**
+
+- **Secrets:** `DOCKER_USERNAME`, `DOCKER_PASSWORD` (Docker Hub token, Read & Write), `KUBE_CONFIG_DATA` (base64 kubeconfig of the cluster)
+- **Variables:** `DOCKER_IMAGE_NAME` (`<service>:lab8`), `DEPLOYMENT_NAME` (`<service>`), `CONTAINER_NAME` (`<service>`)
+
+A new cluster needs a new `KUBE_CONFIG_DATA` in every fork.
+
+---
+
+## 6. Business analytics
+
+### The question
+
+**"Which products sell the most units and bring in the most revenue?"** A manager uses this to decide what to stock and promote. The answer updates every 5 minutes.
+
+### How it works
+
+order-service sends each accepted order to Event Hubs with an `orderTime`. This is the format (order 57472, time shown as an example):
+
+```json
+{"customerId":"5618190696","items":[{"productId":1,"quantity":1,"price":1099.99},{"productId":5,"quantity":2,"price":129.99}],"orderTime":"2026-12-12T14:58:00.000Z"}
+```
+
+The Stream Analytics query ([`analytics/analytics.sql`](analytics/analytics.sql)):
+
+1. uses `TIMESTAMP BY orderTime`, so each order is counted at the time it was placed;
+2. splits each order into one row per item with `CROSS APPLY GetArrayElements(items)`;
+3. groups by `productId` in a **5-minute tumbling window** and adds up `quantity` (units sold) and `quantity × price` (revenue).
+
+Tumbling windows do not overlap, so every item is counted exactly once and the results can be added up.
+
+### Proof that the result is correct
+
+**Test 1 – sample input with a known answer.** I uploaded [`analytics/sample-orders.json`](analytics/sample-orders.json) (4 made-up test orders, so the prices do not need to match the catalog) and ran **Test query**. The output matches the hand calculation:
+
+| windowEnd (UTC) | productId | unitsSold | revenue | Hand check |
+| --- | --- | --- | --- | --- |
+| 05:05 | 1 | 3 | 3299.97 | 2 + 1 units; 3 × 1099.99 |
+| 05:05 | 3 | 1 | 649.99 | 1 × 649.99 |
+| 05:05 | 5 | 2 | 759.98 | 2 × 379.99 |
+| 05:10 | 1 | 1 | 1099.99 | order at 05:06 falls in the next window |
+
+![Test query results](images/analytics-test-query.png)
+
+**Test 2 – a live order from the running app.** With the job running and the simulators turned off, I placed one known order in the store: 1 × Northlight 14" Ultrabook Laptop (product 1, 1099.99) and 2 × BoomBox Mini Bluetooth Speaker (product 5, 129.99 each). This is order 57472, with a total of 1359.97 in the Admin Portal:
+
+![Order 57472 in the Admin Portal](images/order-57472.png)
+
+After the 5-minute window closed, the output file in Blob Storage showed exactly:
+
+```json
+{"windowEnd":"2026-12-12T15:00:00.0000000Z","productId":5,"unitsSold":2,"revenue":259.98,"orderLines":1}
+{"windowEnd":"2026-12-12T15:00:00.0000000Z","productId":1,"unitsSold":1,"revenue":1099.99,"orderLines":1}
+```
+
+1099.99 + 259.98 = 1359.97, which matches the order total, so the analytics results are correct.
+
+![Live output in Blob Storage](images/analytics-live-output.png)
+
+**Results from the running store (simulators).**
+
+I let the simulators run with the job started. This output file ([`analytics/simulator-output-sample.json`](analytics/simulator-output-sample.json)) has 81 rows: 9 five-minute windows covering 23:55 UTC on Dec 11 to 00:40 UTC on Dec 12 (6:55 PM to 7:40 PM in Ottawa, 45 minutes). Adding up the windows gives the manager's answer for those 45 minutes, 927 units in total:
+
+| Rank | Product (id) | Units sold | Revenue |
+| --- | --- | --- | --- |
+| 1 | Pulse X 128 GB Smartphone (6) | 110 | 6,157.74 |
+| 2 | FitTrack Smartwatch (8) | 117 | 5,980.96 |
+| 3 | SlateTab 11" Tablet (7) | 111 | 5,759.44 |
+| 4 | ClearView 27" 4K Monitor (2) | 102 | 4,941.10 |
+| 5 | BoomBox Mini Bluetooth Speaker (5) | 100 | 4,920.10 |
+| 6 | QuietWave Noise-Cancelling Headphones (4) | 107 | 4,889.85 |
+| 7 | Northlight 14" Ultrabook Laptop (1) | 103 | 4,864.63 |
+| 8 | Lumen 55" 4K Smart TV (3) | 104 | 3,970.11 |
+| 9 | SnapPro Mirrorless Camera Kit (9) | 73 | 3,502.74 |
+
+![Simulator results](images/analytics-simulator-output.png)
+
+**Limitation:** virtual-customer picks random products and random prices, so revenue from simulated orders does not match the catalog prices. Orders placed in the store use the real catalog prices.
+
+---
