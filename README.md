@@ -288,3 +288,62 @@ My starting point was the **Algonquin Pet Store (On Steroids)** from Labs 8 and 
 | New **Stream Analytics** query and test data | `analytics/` |
 
 ---
+
+## 9. Troubleshooting
+
+| Problem | What I tried | What the results told me / fix |
+| --- | --- | --- |
+| order-service pipeline run #2 failed after 11 minutes | `kubectl get pods` showed the new order-service pod in **CrashLoopBackOff**. `kubectl logs <pod> --previous` showed `Connection string should have an Endpoint key`. | I had pasted the Event Hub policy's **Primary key** instead of its **Primary connection string**. I fixed `secrets.yaml`, re-applied it and restarted the deployment. I also changed the code so a wrong analytics setting only logs an error instead of crashing the service. Run #3 was green. |
+| Canada Central was greyed out for Cosmos DB | Checked the Location list when creating the account. | Created the account in **East US 2**. The app connects across regions with the connection string. |
+| Not enough vCPU quota (4 vCPUs for the D2as_v4 family) | Checked which VM sizes I could use for the node pools. | Used Standard_D2as_v4 × 1 for the system pool and Standard_B2als_v2 × 1 for the user pool. |
+| Only 3 public IPs per region | A LoadBalancer service stays `<pending>` when the limit is reached. | Only store-front and store-admin are public; every other service is ClusterIP. |
+| The store still showed the pet store after a green pipeline | `kubectl get pods` showed new store-front pods. | The browser was showing a cached page. A hard refresh (Ctrl+F5) showed the new design. |
+| `az aks start` failed with `Failed to resolve 'login.microsoftonline.com'` | Checked my Wi-Fi, then checked the cluster in the Portal. | My internet had dropped for a moment. The start request had already reached Azure, and the cluster was Running. |
+
+---
+
+## 10. Generative AI Use
+
+### AI Tools Used
+
+- **Tool:** Claude (Anthropic)
+- **Purpose:** Learning, coding assistance, image generation, and documentation.
+- **Extent:** Claude helped me write Kubernetes manifests, integrate Event Hubs into the order-service, develop the Stream Analytics query, and update the product list and store theme. It also helped me review and refine my architecture diagram, generated the 10 product images and the browser tab icon, and helped me edit the README.
+
+### My Own Work
+
+- Set up and configured all Azure resources.
+- Deployed all Kubernetes manifests to my AKS cluster.
+- Tested the complete order workflow from end to end.
+- Conducted and verified the real-time analytics tests.
+- Monitored and verified CI/CD pipeline runs.
+- Calculated the estimated monthly cost using the Azure Pricing Calculator.
+- Created the architecture diagram and refined it with feedback from Claude.
+- Designed the project logo using Canva.
+
+---
+
+## 11. References
+
+1. Course starter repositories and Labs 7–9, CST8915 (Algonquin College): [Final project instructions](https://github.com/ramymohamed10/26F_Final_Project_Assignment)
+2. Microsoft Learn – [What is Azure Service Bus?](https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview)
+3. Microsoft Learn – [Azure Cosmos DB for MongoDB (RU) overview](https://learn.microsoft.com/en-us/azure/cosmos-db/mongodb/overview)
+4. Microsoft Learn – [Stream data as input into Stream Analytics](https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-define-inputs)
+5. Microsoft Learn – [What is Azure Event Hubs?](https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-about)
+6. Microsoft Learn – [Stream Analytics windowing functions](https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-window-functions)
+7. My CST8916 Assignment 2 (Event Hubs and Stream Analytics), which I used as a guide for the Stream Analytics setup
+8. Azure pricing pages and my saved estimate (see section 7)
+
+---
+
+## Repository structure
+
+```
+CST8915-Final-Project/
+├── README.md
+├── .gitignore                  # keeps secrets.yaml out of Git
+├── Deployment Files/           # Kubernetes manifests
+├── analytics/                  # Stream Analytics query and test data
+├── Cost Estimate/              # exported Azure Pricing Calculator estimate
+└── images/                     # architecture diagram and screenshots
+```
