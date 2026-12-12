@@ -138,7 +138,7 @@ kubectl get services   # EXTERNAL-IP of store-front and store-admin
 
 ### 5.4 GitHub Actions settings (each fork)
 
-**Settings → Secrets and variables → Actions**
+**Settings -> Secrets and variables -> Actions**
 
 - **Secrets:** `DOCKER_USERNAME`, `DOCKER_PASSWORD` (Docker Hub token, Read & Write), `KUBE_CONFIG_DATA` (base64 kubeconfig of the cluster)
 - **Variables:** `DOCKER_IMAGE_NAME` (`<service>:lab8`), `DEPLOYMENT_NAME` (`<service>`), `CONTAINER_NAME` (`<service>`)
@@ -171,7 +171,7 @@ Tumbling windows do not overlap, so every item is counted exactly once and the r
 
 ### Proof that the result is correct
 
-**Test 1 – sample input with a known answer.** I uploaded [`analytics/sample-orders.json`](analytics/sample-orders.json) (4 made-up test orders, so the prices do not need to match the catalog) and ran **Test query**. The output matches the hand calculation:
+**Test 1 - sample input with a known answer.** I uploaded [`analytics/sample-orders.json`](analytics/sample-orders.json) (4 made-up test orders, so the prices do not need to match the catalog) and ran **Test query**. The output matches the hand calculation:
 
 | windowEnd (UTC) | productId | unitsSold | revenue | Hand check |
 | --- | --- | --- | --- | --- |
@@ -180,9 +180,11 @@ Tumbling windows do not overlap, so every item is counted exactly once and the r
 | 05:05 | 5 | 2 | 759.98 | 2 × 379.99 |
 | 05:10 | 1 | 1 | 1099.99 | order at 05:06 falls in the next window |
 
+
 ![Test query results](images/analytics-test-query.png)
 
-**Test 2 – a live order from the running app.** With the job running and the simulators turned off, I placed one known order in the store: 1 × Northlight 14" Ultrabook Laptop (product 1, 1099.99) and 2 × BoomBox Mini Bluetooth Speaker (product 5, 129.99 each). This is order 57472, with a total of 1359.97 in the Admin Portal:
+**Test 2 - a live order from the running app.** With the job running and the simulators turned off, I placed one known order in the store: 1 × Northlight 14" Ultrabook Laptop (product 1, 1099.99) and 2 × BoomBox Mini Bluetooth Speaker (product 5, 129.99 each). This is order 57472, with a total of 1359.97 in the Admin Portal:
+
 
 ![Order 57472 in the Admin Portal](images/order-57472.png)
 
@@ -194,6 +196,7 @@ After the 5-minute window closed, the output file in Blob Storage showed exactly
 ```
 
 1099.99 + 259.98 = 1359.97, which matches the order total, so the analytics results are correct.
+
 
 ![Live output in Blob Storage](images/analytics-live-output.png)
 
@@ -213,8 +216,75 @@ I let the simulators run with the job started. This output file ([`analytics/sim
 | 8 | Lumen 55" 4K Smart TV (3) | 104 | 3,970.11 |
 | 9 | SnapPro Mirrorless Camera Kit (9) | 73 | 3,502.74 |
 
+
 ![Simulator results](images/analytics-simulator-output.png)
 
 **Limitation:** virtual-customer picks random products and random prices, so revenue from simulated orders does not match the catalog prices. Orders placed in the store use the real catalog prices.
+
+---
+
+## 7. Estimated monthly cost (CAD)
+
+**Total: CA$402.30 per month** for 10,000 orders per month.
+
+| Service | Tier / size | Usage assumption | Monthly (CAD) |
+| --- | --- | --- | --- |
+| AKS cluster + system node | Free tier, 1 × D2as v4 (Linux) + 1 P10 OS disk | 730 hours | 140.03 |
+| Stream Analytics | Standard V2, 1/3 streaming unit | 730 hours | 131.22 |
+| User node (VM) | 1 × B2als v2 (Linux) | 730 hours | 43.68 |
+| Managed disk | Premium SSD P10 (128 GiB), user node OS disk | 1 disk | 28.22 |
+| Load Balancer | Standard, 2 rules | 5 GB data processed | 26.16 |
+| Event Hubs | Basic, 1 throughput unit | 730 hours, 10,000 events | 15.68 |
+| Public IP addresses | Standard, static | 3 × 730 hours | 15.67 |
+| Storage account | Blob, Standard, LRS, Hot | 1 GB | 0.91 |
+| Cosmos DB for MongoDB | Serverless, East US 2 | 1 million RUs, 1 GB | 0.72 |
+| Service Bus | Basic | 0.3 million operations | 0.02 |
+| **Total** | | | **402.30** |
+
+**Assumptions**
+
+- Region Canada Central (Cosmos DB in East US 2), pay-as-you-go prices, **before student credits**, no reservations or savings plans.
+- 10,000 orders per month. Each order uses about 3 Service Bus operations (send, receive, complete) = 30,000; I priced 300,000 as a 10× buffer. Each order uses about 50 Cosmos DB request units (insert, status update, reads) = 0.5 million; I priced 1 million.
+- The cluster and Stream Analytics run all month (730 hours).
+- The OpenAI API is outside Azure and billed per token, so it is not included.
+- Exchange rate used by the calculator: 1 USD = 1.43 CAD.
+- AKS cluster management is on the Free tier ($0). The word "Standard" in the exported AKS line is the VM tier, not the AKS tier.
+
+**What the numbers show**
+
+- About **95% of the cost is fixed**: the cluster (nodes, disks, IPs, load balancer) and Stream Analytics.
+- The services that grow with orders (Service Bus, Cosmos DB, Event Hubs events, Storage) cost **less than CA$2** in total. 10 times more orders would barely change the bill.
+- The biggest saving would be running Stream Analytics only during business hours, or replacing it with a batch report on the saved orders.
+
+**Sources**
+
+- My saved estimate: [Azure Pricing Calculator – Best Buy Cloud Store](https://azure.com/e/60a808e2cbd344c5a68e489c9904c11b) (exported copy: [`Cost Estimate/CST8915-Final_Project.xlsx`](Cost%20Estimate/CST8915-Final_Project.xlsx))
+- [Azure Kubernetes Service pricing](https://azure.microsoft.com/en-ca/pricing/details/kubernetes-service/)
+- [Linux Virtual Machines pricing](https://azure.microsoft.com/en-ca/pricing/details/virtual-machines/linux/)
+- [Managed Disks pricing](https://azure.microsoft.com/en-ca/pricing/details/managed-disks/)
+- [Load Balancer pricing](https://azure.microsoft.com/en-ca/pricing/details/load-balancer/)
+- [IP Addresses pricing](https://azure.microsoft.com/en-ca/pricing/details/ip-addresses/)
+- [Service Bus pricing](https://azure.microsoft.com/en-ca/pricing/details/service-bus/)
+- [Azure Cosmos DB pricing](https://azure.microsoft.com/en-ca/pricing/details/cosmos-db/)
+- [Event Hubs pricing](https://azure.microsoft.com/en-ca/pricing/details/event-hubs/)
+- [Stream Analytics pricing](https://azure.microsoft.com/en-ca/pricing/details/stream-analytics/)
+- [Blob Storage pricing](https://azure.microsoft.com/en-ca/pricing/details/storage/blobs/)
+
+---
+
+## 8. Starter code reused and what I changed
+
+My starting point was the **Algonquin Pet Store (On Steroids)** from Labs 8 and 9. I forked the 8 service repositories from the course repositories (`ramymohamed10/<service>-L8`) and reused the Lab 9 GitHub Actions workflow.
+
+| What I changed | Where |
+| --- | --- |
+| Replaced RabbitMQ with **Azure Service Bus** and MongoDB with **Azure Cosmos DB for MongoDB** (settings only, no code change) | `Deployment Files/` |
+| Moved all settings into a **ConfigMap** and all keys into **Secrets**; removed the `wait-for-rabbitmq` init container | `Deployment Files/` |
+| Added code that sends a copy of each order, with `orderTime`, to **Event Hubs**. It never blocks an order and does not crash the service if the setting is wrong | `order-service-L8`: `plugins/eventhub.js`, `routes/root.js`, `package.json` |
+| Replaced the pet products with **10 Best Buy electronics** and new product images | `product-service-L8`: `src/data.rs`; `store-front-L8` and `store-admin-L8`: `public/images/` |
+| **Rebranded** both stores: my logo, "Best Buy Cloud Store", a blue-to-purple theme matching the logo, new page titles and browser tab icon | `store-front-L8`, `store-admin-L8` |
+| Added **CI/CD pipelines** to the two simulators | `virtual-customer-L8`, `virtual-worker-L8` |
+| Documented the Best Buy settings | `makeline-service-L8` and `ai-service-L8` READMEs |
+| New **Stream Analytics** query and test data | `analytics/` |
 
 ---
