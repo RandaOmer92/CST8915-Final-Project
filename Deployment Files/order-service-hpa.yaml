@@ -1,0 +1,24 @@
+# Horizontal Pod Autoscaler for order-service (bonus feature)
+# Kubernetes adds order-service pods when the average CPU use is above 50% of the
+# CPU request (50m), up to 3 pods, and removes them again when the load drops.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: order-service-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: order-service
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50 # 50% of the 50m request = 25m CPU per pod
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 60 # wait 1 minute of low load before removing pods (default is 5 minutes)

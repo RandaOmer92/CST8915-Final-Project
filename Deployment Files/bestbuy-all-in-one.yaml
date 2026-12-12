@@ -45,10 +45,10 @@ spec:
               value: "0.0.0.0"
           resources: # Resource allocation
             requests:
-              cpu: 1m
+              cpu: 50m
               memory: 50Mi
             limits:
-              cpu: 100m
+              cpu: 200m
               memory: 256Mi
           startupProbe: # Initial health check
             httpGet:

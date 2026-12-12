@@ -1,0 +1,40 @@
+# Load generator for the autoscaling test (bonus feature)
+# Sends a constant stream of requests to order-service from inside the cluster,
+# so its CPU goes above the HPA target. It calls the /health endpoint, so the
+# test does not create thousands of fake orders in Service Bus and Cosmos DB.
+# Start:  kubectl apply -f "Deployment Files/load-generator.yaml"
+# Stop:   kubectl delete -f "Deployment Files/load-generator.yaml"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: load-generator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: load-generator
+  template:
+    metadata:
+      labels:
+        app: load-generator
+    spec:
+      nodeSelector:
+        "kubernetes.io/os": linux
+      containers:
+        - name: load-generator
+          image: busybox:1.36
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              echo "Sending traffic to order-service with 10 parallel loops..."
+              for i in 1 2 3 4 5 6 7 8 9 10; do
+                (while true; do wget -q -O /dev/null http://order-service:3000/health; done) &
+              done
+              wait
+          resources:
+            requests:
+              cpu: 50m
+              memory: 16Mi
+            limits:
+              cpu: 500m
+              memory: 64Mi
