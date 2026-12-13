@@ -368,16 +368,14 @@ No scaling command was typed during the test. The extra pods ran on the same two
 
 ## 12. References
 
-1. CST8915 course labs 7–9 and starter repositories (Algonquin College), forked from [github.com/ramymohamed10](https://github.com/ramymohamed10)
-2. CST8915 final project instructions: [26F_Final_Project_Assignment](https://github.com/ramymohamed10/26F_Final_Project_Assignment)
-3. Microsoft Learn - [What is Azure Service Bus?](https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview)
-4. Microsoft Learn - [Azure Cosmos DB for MongoDB (RU) overview](https://learn.microsoft.com/en-us/azure/cosmos-db/mongodb/overview)
-5. Microsoft Learn - [Stream data as input into Stream Analytics](https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-define-inputs)
-6. Microsoft Learn - [What is Azure Event Hubs?](https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-about)
-7. Microsoft Learn - [Stream Analytics windowing functions](https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-window-functions)
-8. My CST8916 Assignment 2 (Event Hubs and Stream Analytics), which I used as a guide for the Stream Analytics setup
-9. Azure pricing pages and my saved estimate (see section 7)
-10. Kubernetes documentation - [Horizontal Pod Autoscaling](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/)
+1. Microsoft Learn - [What is Azure Service Bus?](https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview)
+2. Microsoft Learn - [Azure Cosmos DB for MongoDB (RU) overview](https://learn.microsoft.com/en-us/azure/cosmos-db/mongodb/overview)
+3. Microsoft Learn - [Stream data as input into Stream Analytics](https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-define-inputs)
+4. Microsoft Learn - [What is Azure Event Hubs?](https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-about)
+5. Microsoft Learn - [Stream Analytics windowing functions](https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-window-functions)
+6. My CST8916 Assignment 2 (Event Hubs and Stream Analytics), which I used as a guide for the Stream Analytics setup
+7. Azure pricing pages and my saved estimate (see section 7)
+8. Kubernetes documentation - [Horizontal Pod Autoscaling](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/)
 
 ---
 
