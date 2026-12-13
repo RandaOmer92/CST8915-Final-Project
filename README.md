@@ -8,9 +8,9 @@
 
 **Semester**: Fall 2026
 
-## Demo Video
+## Pitch Video
 
-🎥 [Watch Demo Video]()
+🎥 [Watch Demo Video](https://youtu.be/RV1uPpm7gGE)
 
 ---
 
